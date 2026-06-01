@@ -15,6 +15,7 @@ services:
       - ./app:/app/app
       - ./data:/app/data
       - ./nginx:/app/nginx
+      - ./templates:/app/templates
       - /var/run/docker.sock:/var/run/docker.sock
     restart: always
 
