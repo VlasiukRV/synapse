@@ -90,12 +90,12 @@ Current behavior, not intended design:
 
 ## Git workflow
 
-Use a rebase workflow and keep the history linear:
+There is one developer, so pull requests are not used for now. Use a rebase workflow and keep the history linear:
 
 - Do work in a branch created from an up-to-date `main`.
 - Bring in changes from `main` with `git rebase origin/main`, never by merging `main` into the branch.
 - Update local branches with `git pull --rebase`.
-- Merge pull requests with GitHub's "Rebase and merge", not a merge commit.
+- To finish a branch, rebase it on `origin/main`, then run `git switch main && git merge --ff-only <branch>` and push `main`.
 - After rebasing a pushed branch, push with `--force-with-lease`, never plain `--force`. Never rebase or force-push `main`.
 
 ## Conventions
