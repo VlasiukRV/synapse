@@ -88,6 +88,16 @@ Current behavior, not intended design:
 - `Site.status` is set to `building` and never reset.
 - In `ConfigProvider`, the broad `except Exception` also catches the "form not found" 404 and then references an undefined `e`, so an unknown `form_name` returns 500.
 
+## Git workflow
+
+Use a rebase workflow and keep the history linear:
+
+- Do work in a branch created from an up-to-date `main`.
+- Bring in changes from `main` with `git rebase origin/main`, never by merging `main` into the branch.
+- Update local branches with `git pull --rebase`.
+- Merge pull requests with GitHub's "Rebase and merge", not a merge commit.
+- After rebasing a pushed branch, push with `--force-with-lease`, never plain `--force`. Never rebase or force-push `main`.
+
 ## Conventions
 
 - `data/` holds client configs, real form submissions and the database. It is git-ignored; never commit it or copy its contents into tracked files.
