@@ -13,6 +13,14 @@ Synapse is a FastAPI service that acts as the backend for a set of static Astro 
 1. **Form engine** (`/api/v1/synapse`): accepts form submissions and runs a per-client flow of actions defined in JSON.
 2. **Site build engine** (`/api/v1/sites`): registers sites, builds them in throwaway Node containers, generates their nginx configs and reloads nginx.
 
+This describes the current code, which serves the owner's live sites. The intended direction is a shared backend of functions (email, Slack, Telegram, Calendly, site builds) for sites and the owner's other services. Read `docs/architecture.md` before designing new features; its target design is not implemented yet. Do not break the form endpoints that live sites use.
+
+## Admin panel
+
+The admin panel is an external service, DynamicUI Bridge, that will connect directly to the database once it moves to PostgreSQL. Do not build admin pages, staff CRUD screens or admin-only endpoints here, and do not add admin libraries. If a task looks like admin work, ask whether DynamicUI covers it.
+
+DynamicUI writes bypass this application's code, so enforce integrity in the database schema. After a schema change, remind the user to rescan the connection in DynamicUI. Schema rules are in `docs/architecture.md`.
+
 ## Commands
 
 ```bash
