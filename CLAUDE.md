@@ -43,6 +43,7 @@ docker compose exec synapse python -m app.gen_hash '<password>'   # value for au
 | `NGINX_CONFIG_PATH` | Directory, as seen inside the `synapse` container, where `<slug>.conf` files are written (`./nginx` is mounted at `/app/nginx`) |
 | `TOKEN_SECRET_KEY` | JWT signing key **and** password hash salt; changing it invalidates every `secret_hash` |
 | `ADMIN_API_KEY` | Key required in the `X-API-Key` header for `/api/v1/sites`; when unset, those endpoints return 503 |
+| `BUILDER_API_KEY` | Key `synapse-builder` sends in `X-API-Key` for `/api/v1/builder`; when unset, those endpoints return 503 |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM` | Outgoing mail |
 
 ## Form engine
@@ -83,6 +84,15 @@ Layers: `app/api/v1/sites_api.py` → `app/services/site_service.py` → `app/co
 - `nginx/*.conf` files are generated and git-ignored. Edit the shared `nginx/*.inc` files or a site's `extra_config` instead.
 - Tables come from `Base.metadata.create_all`, which does not alter existing tables. Changing a model's columns requires updating the existing database manually.
 
+### Publishing from synapse-builder
+
+`builder/` is a separate application that runs on the owner's local machine: it builds sites and uploads them to `/api/v1/builder`. It must not import from `app/`; the two communicate over HTTP only. See `builder/README.md`.
+
+- `ReleaseService` (`app/services/release_service.py`) unpacks an upload to `storage/.releases/<site>/<release>` and switches the `storage/<site>` symlink to it. The live site and two other releases are kept.
+- `GET /api/v1/sites/{site_id}/releases` lists releases; `POST /api/v1/sites/{site_id}/releases/{release}/activate` rolls back.
+- Once a site is served from a release, the server-side build refuses to run for it, because Astro would overwrite the live release through the symlink.
+- The server-side build above remains for sites not yet moved to the builder.
+
 ## Known issues
 
 Current behavior, not intended design:
@@ -104,4 +114,4 @@ There is one developer, so pull requests are not used for now. Use a rebase work
 
 - `data/` holds client configs, real form submissions and the database. It is git-ignored; never commit it or copy its contents into tracked files.
 - CORS origins are hardcoded in `app/main.py`; add new site domains there.
-- `entrypoint.sh` must have LF line endings to run in the Linux container.
+- Shell scripts must have LF line endings to run in the Linux containers; `.gitattributes` enforces it.

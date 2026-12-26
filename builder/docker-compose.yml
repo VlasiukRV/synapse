@@ -1,0 +1,14 @@
+# Runs on the build machine, not on the server. See README.md.
+name: synapse-builder
+
+services:
+  builder:
+    build: .
+    env_file:
+      - .env
+    volumes:
+      - work:/work
+      - ./config:/config
+
+volumes:
+  work:

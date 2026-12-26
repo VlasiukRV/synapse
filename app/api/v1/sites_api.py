@@ -3,6 +3,7 @@ from typing import List
 
 from app.schemas.sites_schemas import SiteCreate, SiteResponse, BuildLogResponse, NginxConfigResponse, NginxConfigCreate
 from app.dependencies.sites_dependencies import get_site_service
+from app.services.release_service import ReleaseService
 from app.services.site_service import SiteService
 
 router = APIRouter()
@@ -42,6 +43,23 @@ def get_site_logs(
     service: SiteService = Depends(get_site_service)
 ):
     return service.get_logs(site_id)
+
+
+@router.get("/{site_id}/releases")
+def get_releases(
+    site_id: str,
+    service: SiteService = Depends(get_site_service)
+):
+    return ReleaseService(service.db).list_releases(service.get_site_or_404(site_id))
+
+
+@router.post("/{site_id}/releases/{release}/activate")
+def activate_release(
+    site_id: str,
+    release: str,
+    service: SiteService = Depends(get_site_service)
+):
+    return ReleaseService(service.db).activate(service.get_site_or_404(site_id), release)
 
 
 @router.get("/{site_id}/nginx", response_model=NginxConfigResponse)

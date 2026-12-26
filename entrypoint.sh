@@ -15,6 +15,6 @@ if [ -e /var/run/docker.sock ]; then
     fi
 fi
 
-chown -R synapse:synapse /app/data || true
+chown -R synapse:synapse /app/data /app/storage || true
 
 exec gosu synapse uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload

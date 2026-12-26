@@ -16,6 +16,7 @@ services:
       - ./data:/app/data
       - ./nginx:/app/nginx
       - ./templates:/app/templates
+      - ${HOST_PROJECT_PATH}/storage:/app/storage
       - /var/run/docker.sock:/var/run/docker.sock
     restart: always
 

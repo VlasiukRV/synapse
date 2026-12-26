@@ -1,0 +1,35 @@
+# synapse-builder
+
+Builds the Astro sites from `product-landing-stub` on a local machine and publishes them to Synapse. It keeps heavy Node builds off the server. The builder always initiates the connection, so the build machine needs no open ports.
+
+## Setup
+
+1. Create the shared key with `openssl rand -hex 32`. Set it as `BUILDER_API_KEY` both in the server's `.env` and in `builder/.env`.
+2. Copy `.env.example` to `.env` and set `SYNAPSE_URL` to the server's VPN address, port 8000.
+3. For sites with content outside git (currently `uptarget-co`), create the git-ignored `config/` folder with:
+   - `rclone.conf`: an rclone configuration with access to the source;
+   - `content_sync.json`: see `content_sync.example.json`. `dest` is relative to the site's folder.
+4. Run `docker compose build`.
+
+## Usage
+
+Run from this folder:
+
+```bash
+docker compose run --rm builder publish quick-test
+docker compose run --rm builder publish uptarget-co vlasiuk-me
+docker compose run --rm builder publish --all
+```
+
+Each site must already be registered in Synapse, with a slug equal to its folder name in `projects/`.
+
+## How it works
+
+1. Updates its own checkout, in a Docker volume, to the latest commit **pushed** to GitHub. Local and unpushed changes in other checkouts are never published.
+2. Installs packages if the package files or Node.js changed.
+3. Syncs content kept outside git. If the site has such content but no `content_sync.json` entry, the build fails instead of publishing the site without it.
+4. Builds the site and uploads it as an archive. Synapse unpacks it next to the live version and then switches to it.
+
+If any step fails, the live site is not changed. Build failures are sent to the site's build log in Synapse; upload failures are only printed.
+
+To start over with a clean checkout and packages, run `docker compose down -v`.

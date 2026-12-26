@@ -106,7 +106,7 @@ DynamicUI connects directly to the database, which drives several decisions:
 - **There are no change notifications.** Synapse must not assume it is told about an edit; this affects caching and background work.
 - **Every table has a primary key, and relations are real single-column foreign keys.** Fixed value sets use `ENUM`.
 - **There are no row-level or column-level permissions.** Secrets go in separate tables that admin roles cannot access, and third-party clients must not be given access to this panel.
-- **Operations with side effects are not plain field edits.** They need an endpoint, a command or a job table processed by a worker.
+- **Operations with side effects are not plain field edits.** They need an endpoint, a command or a job table processed in the background.
 - **After a schema change**, rescan the connection in DynamicUI, link renamed tables and columns before applying, and grant roles access to new tables.
 
 ### Draft data model
@@ -130,30 +130,31 @@ All client data must be traceable to a `client_id`.
 
 Site sources live in a separate monorepo, `product-landing-stub`, checked out on the Docker host at `HOST_PROJECT_PATH`. Each site is a folder in `projects/`; all sites share one `package.json`.
 
-Builds move to a separate worker container in this repository. The worker is the only component with Docker socket access, which is close to full control of the host. The public API process loses it.
+Builds move off the server to `synapse-builder`, which runs in Docker on the owner's local machine. The server has 2 GB of RAM shared with other services, which is too little for Node builds next to PostgreSQL.
 
-A build is requested by inserting a `builds` row with status `queued`, from the admin panel or through the API with an API key. The worker polls the queue and, for each build:
+`synapse-builder` lives in `builder/` in this repository, because it shares a protocol with Synapse, but it is a separate application: its own container and settings, and no imports from `app/`.
 
-1. marks it `running` and records the commit hash of the sources;
-2. builds the site in a Node container into a new release folder;
-3. checks the container's exit code;
-4. on success, atomically switches `storage/<site>` to the new release and marks the build `success`;
-5. on failure, leaves the live version untouched and marks the build `failed`, with the log.
+- **The builder initiates every connection**, over the VPN. The local machine opens no ports.
+- **It holds only an API key limited to publishing builds**, with no SSH or database access to the server.
+- **It uses its own checkout**, updated from GitHub, so uncommitted local work is never published and `git pull` on the server is no longer needed.
+- **If the local machine is off**, builds wait and live sites keep working.
 
-Rules:
+Publishing a site:
 
-- Builds run one at a time, because they share `node_modules`.
-- A site has at most one `queued` build, enforced in the database.
-- Builds that exceed a timeout, or are left `running` after a worker restart, become `failed`.
-- The last few releases are kept, so a rollback is a switch to an earlier one.
-- Nginx configs are regenerated when a site's settings change, not on every build, and are checked with `nginx -t` before a reload.
+1. The builder updates the sources, syncs content kept outside git, and builds the site.
+2. It uploads the result as an archive, with the commit hash and log.
+3. Synapse unpacks it to `storage/.releases/<site>/<release>`, then switches the `storage/<site>` symlink to it.
+4. On failure the live version is untouched, and a failed build is recorded with its log.
 
-Source updates are automated in two stages:
+A few releases are kept, so a rollback is a switch to an earlier one.
 
-- **Stage 1:** the owner keeps running `git pull` by hand, then requests a build. The worker needs no GitHub access.
-- **Stage 2:** the worker runs `git pull --ff-only` itself, using a read-only deploy key. If the pull fails, for example because of local edits, the build fails and the edits are kept. A GitHub webhook can then queue builds on push.
+Delivery is staged:
 
-In stage 2, the change determines what is built:
+- **Stage 1 (implemented, not yet used in production):** the owner runs `publish <site>` by hand.
+- **Stage 2:** the builder runs as a service and polls Synapse for queued builds, which are requested from the admin panel, through the API or by a GitHub webhook. A site has at most one queued build, builds run one at a time, and a build abandoned by the builder becomes `failed` after a timeout.
+- **Stage 3:** server-side builds are removed. Synapse then needs the Docker socket only to reload nginx, which should be replaced so that the socket can be removed as well.
+
+In stage 2, a push determines what is built:
 
 | Change | Sites to build |
 | --- | --- |
@@ -161,29 +162,39 @@ In stage 2, the change determines what is built:
 | `package.json`, lock file, `projects/base-astro.config.mjs` | All sites |
 | Careers content on Google Drive | `uptarget-co` |
 
-The careers content of `uptarget-co` is not in git. `sync_gdrive_content.sh` in the sites repository syncs it, so a content change needs its own build request.
-
 Prerequisites and limits:
 
 - The sites repository has no lock file, and the current build command deletes any that exists, so dependency versions can change between builds. Remove the unused `@astrojs/node`, which conflicts with Astro 6, then commit `package-lock.json` and install from it.
 - The 11 current sites use every published port (8091-8101). Before adding another, either widen the range or serve sites by domain on one port (preferred).
 
+## Deployment
+
+| Machine | Role |
+| --- | --- |
+| AWS 1 | VPN server and shared files |
+| AWS 2 | nginx for all domains, Synapse, `nginx-sites`; proposed host for PostgreSQL |
+| Local machine (64 GB RAM) | `synapse-builder`, development, real-time translation service |
+
+All machines are connected by the VPN.
+
+If PostgreSQL runs on AWS 2, port 5432 must be reachable only inside Docker and over the VPN, and daily backups must be stored outside that machine.
+
 ## Roadmap
 
-1. PostgreSQL, Alembic and `clients`
-2. Submissions and `action_runs` in the database
-3. Telegram and Slack actions, with integrations and secrets
-4. Forms and flows moved from JSON files to the database
-5. API keys and direct calls for the owner's services
-6. Separate build worker with a queue (stage 1, then stage 2)
-7. Incoming webhooks and Calendly
+1. Publishing sites from `synapse-builder` (stage 1)
+2. PostgreSQL, Alembic and `clients`
+3. Submissions and `action_runs` in the database
+4. Telegram and Slack actions, with integrations and secrets
+5. Forms and flows moved from JSON files to the database
+6. API keys and direct calls for the owner's services
+7. Build queue and removal of server-side builds (stages 2 and 3)
+8. Incoming webhooks and Calendly
 
-Until step 4, flows are still configured in JSON files.
+Until step 5, flows are still configured in JSON files.
 
 ## Open questions
 
-- Will PostgreSQL run as a container in `docker-compose.yml` (proposed) or on an existing server?
+- Will PostgreSQL run in a container on AWS 2 (proposed)? Memory there is tight while Redmine runs on it.
 - Which of the owner's services will connect first, and which functions does it need?
 - Is editing JSON columns in DynamicUI convenient enough for `flow_steps.params`?
-- Does `nginx-sites` from this repository serve the sites in production? `product-landing-stub` defines its own `nginx-prod` on the same ports, which proxies all of `/api/`. To be checked on the server.
 - Is reacting to Calendly bookings enough, or must Synapse also create links and cancel meetings?

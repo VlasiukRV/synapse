@@ -1,11 +1,12 @@
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.core.auth import require_admin_api_key
+from app.core.auth import require_admin_api_key, require_builder_api_key
 from app.database import engine, Base
 
 from app.api.v1.endpoints import router as api_v1_router
 from app.api.v1.sites_api import router as api_v1_sites_router
+from app.api.v1.builder_api import router as api_v1_builder_router
 
 Base.metadata.create_all(bind=engine)
 
@@ -34,4 +35,9 @@ app.include_router(
     api_v1_sites_router,
     prefix="/api/v1/sites",
     dependencies=[Depends(require_admin_api_key)],
+)
+app.include_router(
+    api_v1_builder_router,
+    prefix="/api/v1/builder",
+    dependencies=[Depends(require_builder_api_key)],
 )

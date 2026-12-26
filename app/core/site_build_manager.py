@@ -5,13 +5,16 @@ from docker.errors import NotFound
 from datetime import datetime
 from sqlalchemy.orm import Session
 from app.models.sites_models import Site, BuildLog
+from app.services.release_service import ReleaseService
 
 load_dotenv()
 
 BUILD_IMAGE = "node:22-slim"
 BUILD_COMMAND = (
     'sh -c "rm -rf .astro package-lock.json node_modules/* node_modules/.* 2>/dev/null; '
-    'npm install --legacy-peer-deps && npm run build"'
+    'npm install --legacy-peer-deps && npm run build; code=$?; '
+    # The container runs as root; Synapse must own the output to replace it with a release later.
+    'chown -R $OUTPUT_OWNER storage/$SITE_NAME; exit $code"'
 )
 
 
@@ -36,6 +39,9 @@ class BuildManager:
         error = None
 
         try:
+            if ReleaseService(self.db).live_release(site):
+                # Astro would write through the symlink into the live release.
+                raise RuntimeError("This site is published by synapse-builder, build it there")
             exit_code = self._run_container(site.slug, output)
             if exit_code != 0:
                 error = f"build container exited with code {exit_code}"
@@ -71,7 +77,8 @@ class BuildManager:
             command=BUILD_COMMAND,
             working_dir="/app",
             environment={
-                "SITE_NAME": slug
+                "SITE_NAME": slug,
+                "OUTPUT_OWNER": f"{os.getuid()}:{os.getgid()}"
             },
             volumes={
                 self.host_project_path: {'bind': '/app', 'mode': 'rw'},

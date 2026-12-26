@@ -48,14 +48,23 @@ def decode_access_token(token: str) -> dict:
     except JWTError:
         return {}
 
-admin_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
-def require_admin_api_key(api_key: str | None = Security(admin_api_key_header)) -> None:
-    """Allow the request only if X-API-Key matches ADMIN_API_KEY. Fails closed when the key is not configured."""
-    expected = os.getenv("ADMIN_API_KEY")
-    if not expected:
-        logger.error("ADMIN_API_KEY is missing in env, rejecting admin request")
-        raise HTTPException(status_code=503, detail="Admin API is not configured")
+def require_api_key(env_name: str):
+    """Build a dependency that allows a request only if X-API-Key matches the given env variable.
 
-    if not api_key or not secrets.compare_digest(api_key.encode(), expected.encode()):
-        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+    Fails closed when the variable is not set.
+    """
+    def check(api_key: str | None = Security(api_key_header)) -> None:
+        expected = os.getenv(env_name)
+        if not expected:
+            logger.error(f"{env_name} is missing in env, rejecting request")
+            raise HTTPException(status_code=503, detail="This API is not configured")
+
+        if not api_key or not secrets.compare_digest(api_key.encode(), expected.encode()):
+            raise HTTPException(status_code=401, detail="Invalid or missing API key")
+
+    return check
+
+require_admin_api_key = require_api_key("ADMIN_API_KEY")
+require_builder_api_key = require_api_key("BUILDER_API_KEY")
