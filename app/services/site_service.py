@@ -18,6 +18,7 @@ class SiteService:
             self.docker = docker.from_env()
         except Exception as e:
             print(f"CRITICAL: Could not connect to Docker socket: {e}")
+            self.docker = None
 
     def create_site(self, site_data: SiteCreate) -> Site:
         existing = self.db.query(Site).filter(Site.slug == site_data.slug).first()

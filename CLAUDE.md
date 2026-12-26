@@ -74,6 +74,7 @@ Layers: `app/api/v1/sites_api.py` → `app/services/site_service.py` → `app/co
 - `POST /{site_id}/build` queues background tasks: run the build, then write the nginx config and reload nginx.
 - The build runs `node:22-slim` through the mounted Docker socket, with `HOST_PROJECT_PATH` mounted at `/app`. It runs the `build` script from **that repository's** `package.json`, `astro build --root projects/$SITE_NAME`, where `SITE_NAME` is the slug and must match the folder name in `projects/`. The `package.json` in this repository is an outdated copy that builds do not use.
 - The sources are updated by hand: the owner runs `git pull` in `HOST_PROJECT_PATH` on the server, then triggers a build.
+- `Site.status` is `building` during a build, then `active` on success or `build_failed` on failure. The reason is at the end of the build log's `log_output`. `last_build_at` is the last successful build.
 - Volume paths passed to the Docker API are resolved **on the host**, not inside the `synapse` container; hence `HOST_PROJECT_PATH`.
 - nginx serves `${HOST_PROJECT_PATH}/storage/<basename of output_path>`. `output_path` is not passed to the build; each site's Astro config sets `outDir` to `storage/<site>`.
 - Each site needs its own port within 8091-8101, the range published by `docker-compose.yml`. The 11 existing sites use all of it.
@@ -84,8 +85,7 @@ Layers: `app/api/v1/sites_api.py` → `app/services/site_service.py` → `app/co
 
 Current behavior, not intended design:
 
-- `BuildManager` ignores the container's exit code, so a failed `npm run build` is logged as `success = True`. Check `log_output`.
-- `Site.status` is set to `building` and never reset.
+- If the `synapse` process stops during a build, the site stays in `building` until its next build.
 - In `ConfigProvider`, the broad `except Exception` also catches the "form not found" 404 and then references an undefined `e`, so an unknown `form_name` returns 500.
 
 ## Git workflow

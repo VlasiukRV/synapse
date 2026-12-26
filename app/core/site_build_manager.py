@@ -1,12 +1,20 @@
 import os
 from dotenv import load_dotenv
-import docker
+from docker.errors import NotFound
 
 from datetime import datetime
 from sqlalchemy.orm import Session
 from app.models.sites_models import Site, BuildLog
 
 load_dotenv()
+
+BUILD_IMAGE = "node:22-slim"
+BUILD_COMMAND = (
+    'sh -c "rm -rf .astro package-lock.json node_modules/* node_modules/.* 2>/dev/null; '
+    'npm install --legacy-peer-deps && npm run build"'
+)
+
+
 class BuildManager:
     def __init__(self, db: Session, docker):
         self.db = db
@@ -20,49 +28,76 @@ class BuildManager:
         if not site:
             return {"error": "Site not found"}
 
-        if not self.host_project_path:
-            return {"error": "HOST_PROJECT_PATH is missing in .env or not loaded"}
-
         build_log = BuildLog(site_id=site.id)
         self.db.add(build_log)
         self.db.commit()
 
-        full_output = []
-
-        host_template_path = site.template_path.replace("/app", self.host_project_path)
-        # host_output_path = site.output_path.replace("/app", self.host_project_path)
+        output = bytearray()
+        error = None
 
         try:
-
-            container = self.docker.containers.run(
-                image="node:22-slim",
-                command='sh -c "rm -rf .astro package-lock.json node_modules/* node_modules/.* 2>/dev/null; npm install --legacy-peer-deps && npm run build"',
-                working_dir="/app",
-                environment={
-                    "SITE_NAME": site.slug
-                },
-                volumes={
-                    self.host_project_path: {'bind': '/app', 'mode': 'rw'},
-                    'synapse_node_modules': {'bind': '/app/node_modules', 'mode': 'rw'}
-                },
-                detach=True,
-                remove=True,
-                name=f"debug-{site.slug}"
-            )
-
-            for line in container.logs(stream=True):
-                decoded_line = line.decode('utf-8')
-                full_output.append(decoded_line)
-
-            build_log.success = True
-            site.last_build_at = datetime.utcnow()
-
+            exit_code = self._run_container(site.slug, output)
+            if exit_code != 0:
+                error = f"build container exited with code {exit_code}"
         except Exception as e:
-            build_log.success = False
-            full_output.append(f"BUILD FAILED: {str(e)}")
+            error = str(e)
 
+        log_output = output.decode("utf-8", errors="replace")
+        if error:
+            log_output += f"\nBUILD FAILED: {error}"
+
+        build_log.success = error is None
+        build_log.log_output = log_output
+        site.status = "build_failed" if error else "active"
+        if not error:
+            site.last_build_at = datetime.utcnow()
+        self.db.commit()
+
+        return {"status": "failed" if error else "success", "log_id": build_log.id}
+
+    def _run_container(self, slug: str, output: bytearray) -> int:
+        """Run the build container, append its logs to output and return its exit code."""
+        if not self.host_project_path:
+            raise RuntimeError("HOST_PROJECT_PATH is missing in .env or not loaded")
+        if self.docker is None:
+            raise RuntimeError("Docker is not available")
+
+        name = f"debug-{slug}"
+        self._remove_finished_container(name)
+
+        # Auto-remove is not used: the container must outlive the build so its exit code can be read.
+        container = self.docker.containers.run(
+            image=BUILD_IMAGE,
+            command=BUILD_COMMAND,
+            working_dir="/app",
+            environment={
+                "SITE_NAME": slug
+            },
+            volumes={
+                self.host_project_path: {'bind': '/app', 'mode': 'rw'},
+                'synapse_node_modules': {'bind': '/app/node_modules', 'mode': 'rw'}
+            },
+            detach=True,
+            name=name
+        )
+
+        try:
+            for chunk in container.logs(stream=True):
+                output.extend(chunk)
+            return container.wait()["StatusCode"]
         finally:
-            build_log.log_output = "".join(full_output)
-            self.db.commit()
+            try:
+                container.remove(force=True)
+            except Exception as e:
+                print(f"Could not remove build container {name}: {e}")
 
-        return {"status": "success" if build_log.success else "failed", "log_id": build_log.id}
+    def _remove_finished_container(self, name: str):
+        """Remove a container left over from an interrupted build. A running one is another build in progress."""
+        try:
+            container = self.docker.containers.get(name)
+        except NotFound:
+            return
+
+        if container.status == "running":
+            raise RuntimeError("Another build of this site is already running")
+        container.remove()
