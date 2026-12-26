@@ -26,7 +26,7 @@ DynamicUI writes bypass this application's code, so enforce integrity in the dat
 ```bash
 docker compose up -d --build        # start synapse_core (:8000) and nginx-sites (:8091-8101)
 docker compose logs -f synapse      # application logs
-docker compose exec synapse python -m app.gen_hash '<password>'   # value for auth_check's secret_hash
+docker compose exec synapse python -m app.gen_hash   # prompts for a password, prints secret_hash for auth_check
 ```
 
 - Run the app through Docker: `/app/data`, `/app/data/storage` and `/app/templates` are hardcoded container paths.
