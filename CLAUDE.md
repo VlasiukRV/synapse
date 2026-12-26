@@ -35,6 +35,8 @@ docker compose exec synapse python -m app.gen_hash '<password>'   # value for au
 
 ## Environment (`.env`, not tracked)
 
+`.env` lives in the repository root, next to `docker-compose.yml`. Copy `.env.example` to create it, and keep the two in sync when adding a variable.
+
 | Variable | Purpose |
 | --- | --- |
 | `HOST_PROJECT_PATH` | Absolute path **on the Docker host** to the checkout of the Astro sites monorepo (`product-landing-stub`), not to this repository; mounted into build containers, and its `storage/` is the nginx web root |
