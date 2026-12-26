@@ -37,7 +37,7 @@ docker compose exec synapse python -m app.gen_hash '<password>'   # value for au
 
 | Variable | Purpose |
 | --- | --- |
-| `HOST_PROJECT_PATH` | Absolute path **on the Docker host** to the project root; mounted into build containers and used for the nginx web root |
+| `HOST_PROJECT_PATH` | Absolute path **on the Docker host** to the checkout of the Astro sites monorepo (`product-landing-stub`), not to this repository; mounted into build containers, and its `storage/` is the nginx web root |
 | `NGINX_CONFIG_PATH` | Directory, as seen inside the `synapse` container, where `<slug>.conf` files are written (`./nginx` is mounted at `/app/nginx`) |
 | `TOKEN_SECRET_KEY` | JWT signing key **and** password hash salt; changing it invalidates every `secret_hash` |
 | `ADMIN_API_KEY` | Key required in the `X-API-Key` header for `/api/v1/sites`; when unset, those endpoints return 503 |
@@ -72,10 +72,11 @@ Layers: `app/api/v1/sites_api.py` → `app/services/site_service.py` → `app/co
 
 - All `/api/v1/sites` endpoints require the `X-API-Key` header (`require_admin_api_key` in `app/core/auth.py`, attached in `app/main.py`). Site nginx configs proxy only `/api/v1/synapse/` and return 404 for the rest of `/api/`; the admin API is reached directly on port 8000. New public endpoints must be added to `nginx/site_api_template.inc`.
 - `POST /{site_id}/build` queues background tasks: run the build, then write the nginx config and reload nginx.
-- The build runs `node:22-slim` through the mounted Docker socket, with `HOST_PROJECT_PATH` mounted at `/app`. It runs the root `package.json` build script, `astro build --root projects/$SITE_NAME`, where `SITE_NAME` is the slug. The Astro sources in `projects/` are not in this repository.
+- The build runs `node:22-slim` through the mounted Docker socket, with `HOST_PROJECT_PATH` mounted at `/app`. It runs the `build` script from **that repository's** `package.json`, `astro build --root projects/$SITE_NAME`, where `SITE_NAME` is the slug and must match the folder name in `projects/`. The `package.json` in this repository is an outdated copy that builds do not use.
+- The sources are updated by hand: the owner runs `git pull` in `HOST_PROJECT_PATH` on the server, then triggers a build.
 - Volume paths passed to the Docker API are resolved **on the host**, not inside the `synapse` container; hence `HOST_PROJECT_PATH`.
-- nginx serves `${HOST_PROJECT_PATH}/storage/<basename of output_path>`. `output_path` is not passed to the build, so each Astro project must write there itself.
-- Each site needs its own port within 8091-8101, the range published by `docker-compose.yml`.
+- nginx serves `${HOST_PROJECT_PATH}/storage/<basename of output_path>`. `output_path` is not passed to the build; each site's Astro config sets `outDir` to `storage/<site>`.
+- Each site needs its own port within 8091-8101, the range published by `docker-compose.yml`. The 11 existing sites use all of it.
 - `nginx/*.conf` files are generated and git-ignored. Edit the shared `nginx/*.inc` files or a site's `extra_config` instead.
 - Tables come from `Base.metadata.create_all`, which does not alter existing tables. Changing a model's columns requires updating the existing database manually.
 

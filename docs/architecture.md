@@ -128,7 +128,45 @@ All client data must be traceable to a `client_id`.
 
 ### Site builds
 
-Builds move to a separate worker container in the same repository. Creating a `builds` row with status `queued` requests a build; the worker picks it up and records the result. This lets the admin panel start builds, and leaves Docker socket access, which is close to full control of the host, only with the worker rather than the public API process.
+Site sources live in a separate monorepo, `product-landing-stub`, checked out on the Docker host at `HOST_PROJECT_PATH`. Each site is a folder in `projects/`; all sites share one `package.json`.
+
+Builds move to a separate worker container in this repository. The worker is the only component with Docker socket access, which is close to full control of the host. The public API process loses it.
+
+A build is requested by inserting a `builds` row with status `queued`, from the admin panel or through the API with an API key. The worker polls the queue and, for each build:
+
+1. marks it `running` and records the commit hash of the sources;
+2. builds the site in a Node container into a new release folder;
+3. checks the container's exit code;
+4. on success, atomically switches `storage/<site>` to the new release and marks the build `success`;
+5. on failure, leaves the live version untouched and marks the build `failed`, with the log.
+
+Rules:
+
+- Builds run one at a time, because they share `node_modules`.
+- A site has at most one `queued` build, enforced in the database.
+- Builds that exceed a timeout, or are left `running` after a worker restart, become `failed`.
+- The last few releases are kept, so a rollback is a switch to an earlier one.
+- Nginx configs are regenerated when a site's settings change, not on every build, and are checked with `nginx -t` before a reload.
+
+Source updates are automated in two stages:
+
+- **Stage 1:** the owner keeps running `git pull` by hand, then requests a build. The worker needs no GitHub access.
+- **Stage 2:** the worker runs `git pull --ff-only` itself, using a read-only deploy key. If the pull fails, for example because of local edits, the build fails and the edits are kept. A GitHub webhook can then queue builds on push.
+
+In stage 2, the change determines what is built:
+
+| Change | Sites to build |
+| --- | --- |
+| `projects/<site>/` | That site |
+| `package.json`, lock file, `projects/base-astro.config.mjs` | All sites |
+| Careers content on Google Drive | `uptarget-co` |
+
+The careers content of `uptarget-co` is not in git. `sync_gdrive_content.sh` in the sites repository syncs it, so a content change needs its own build request.
+
+Prerequisites and limits:
+
+- The sites repository has no lock file, and the current build command deletes any that exists, so dependency versions can change between builds. Remove the unused `@astrojs/node`, which conflicts with Astro 6, then commit `package-lock.json` and install from it.
+- The 11 current sites use every published port (8091-8101). Before adding another, either widen the range or serve sites by domain on one port (preferred).
 
 ## Roadmap
 
@@ -137,7 +175,7 @@ Builds move to a separate worker container in the same repository. Creating a `b
 3. Telegram and Slack actions, with integrations and secrets
 4. Forms and flows moved from JSON files to the database
 5. API keys and direct calls for the owner's services
-6. Separate build worker with a queue
+6. Separate build worker with a queue (stage 1, then stage 2)
 7. Incoming webhooks and Calendly
 
 Until step 4, flows are still configured in JSON files.
@@ -147,4 +185,5 @@ Until step 4, flows are still configured in JSON files.
 - Will PostgreSQL run as a container in `docker-compose.yml` (proposed) or on an existing server?
 - Which of the owner's services will connect first, and which functions does it need?
 - Is editing JSON columns in DynamicUI convenient enough for `flow_steps.params`?
+- Does `nginx-sites` from this repository serve the sites in production? `product-landing-stub` defines its own `nginx-prod` on the same ports, which proxies all of `/api/`. To be checked on the server.
 - Is reacting to Calendly bookings enough, or must Synapse also create links and cancel meetings?
