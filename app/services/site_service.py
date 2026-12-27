@@ -8,6 +8,8 @@ from app.core.ngin import generate_nginx_file
 from app.models.sites_models import Site, BuildLog, NginxSiteConfig
 from app.schemas.sites_schemas import SiteCreate, NginxConfigCreate
 from app.core.site_build_manager import BuildManager
+from app.services.build_queue import BuildQueue
+from app.services.release_service import ReleaseService
 
 NGINX_CONFIG_PATH = os.getenv("NGINX_CONFIG_PATH")
 
@@ -59,11 +61,15 @@ class SiteService:
     def trigger_build(self, site_id: str, background_tasks):
         site = self.get_site_or_404(site_id)
 
+        if ReleaseService(self.db).live_release(site):
+            return BuildQueue(self.db).enqueue(site)
+
         site.status = "building"
         self.db.commit()
 
         manager = BuildManager(self.db, self.docker)
         background_tasks.add_task(manager.run_build, site_id)
+        background_tasks.add_task(self.generate_nginx_file_and_reload, site_id)
 
         return {"message": "Build started", "site_slug": site.slug}
 

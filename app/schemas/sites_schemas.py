@@ -29,6 +29,17 @@ class BuildLogResponse(BaseModel):
     class Config:
         from_attributes = True
 
+class BuildResponse(BaseModel):
+    id: str
+    status: str
+    created_at: datetime
+    started_at: Optional[datetime]
+    finished_at: Optional[datetime]
+    build_log_id: Optional[str]
+
+    class Config:
+        from_attributes = True
+
 class NginxConfigBase(BaseModel):
     port: int
     extra_config: Optional[str] = None

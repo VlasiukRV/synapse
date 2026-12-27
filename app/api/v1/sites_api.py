@@ -1,8 +1,9 @@
 from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException
 from typing import List
 
-from app.schemas.sites_schemas import SiteCreate, SiteResponse, BuildLogResponse, NginxConfigResponse, NginxConfigCreate
+from app.schemas.sites_schemas import SiteCreate, SiteResponse, BuildLogResponse, BuildResponse, NginxConfigResponse, NginxConfigCreate
 from app.dependencies.sites_dependencies import get_site_service
+from app.services.build_queue import BuildQueue
 from app.services.release_service import ReleaseService
 from app.services.site_service import SiteService
 
@@ -30,11 +31,15 @@ def trigger_build(
     background_tasks: BackgroundTasks,
     service: SiteService = Depends(get_site_service)
 ):
+    return service.trigger_build(site_id, background_tasks)
 
-    res = service.trigger_build(site_id, background_tasks)
-    background_tasks.add_task(service.generate_nginx_file_and_reload, site_id)
 
-    return res
+@router.get("/{site_id}/builds", response_model=List[BuildResponse])
+def get_builds(
+    site_id: str,
+    service: SiteService = Depends(get_site_service)
+):
+    return BuildQueue(service.db).list(service.get_site_or_404(site_id))
 
 
 @router.get("/{site_id}/logs", response_model=List[BuildLogResponse])

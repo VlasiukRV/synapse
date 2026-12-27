@@ -11,7 +11,8 @@ from typing import BinaryIO, List, Optional
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.models.sites_models import BuildLog, Site
+from app.models.sites_models import Build, BuildLog, Site
+from app.services.build_queue import BuildQueue
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -40,7 +41,9 @@ class ReleaseService:
         self.db = db
         self.storage_path = storage_path
 
-    def publish(self, site: Site, archive: BinaryIO, commit: Optional[str], log: str) -> dict:
+    def publish(
+            self, site: Site, archive: BinaryIO, commit: Optional[str], log: str, build: Optional[Build] = None
+    ) -> dict:
         header = f"Published by synapse-builder, commit {commit or 'unknown'}\n"
         try:
             with _lock:
@@ -52,19 +55,19 @@ class ReleaseService:
                     raise
                 self._prune(site)
         except InvalidArchive as e:
-            self._record(site, False, f"{header}{log}\nPUBLISH FAILED: {e}")
+            self._record(site, False, f"{header}{log}\nPUBLISH FAILED: {e}", build)
             raise HTTPException(status_code=422, detail=f"Invalid archive: {e}")
         except Exception as e:
             logger.exception(f"Could not publish {site.slug}")
-            self._record(site, False, f"{header}{log}\nPUBLISH FAILED: {e}")
+            self._record(site, False, f"{header}{log}\nPUBLISH FAILED: {e}", build)
             raise HTTPException(status_code=500, detail=f"Could not publish the release: {e}")
 
-        build_log = self._record(site, True, f"{header}{log}\nRelease: {release}")
+        build_log = self._record(site, True, f"{header}{log}\nRelease: {release}", build)
         return {"status": "success", "release": release, "log_id": build_log.id}
 
-    def report_failure(self, site: Site, commit: Optional[str], log: str) -> dict:
+    def report_failure(self, site: Site, commit: Optional[str], log: str, build: Optional[Build] = None) -> dict:
         build_log = self._record(
-            site, False, f"Built by synapse-builder, commit {commit or 'unknown'}\n{log}\nBUILD FAILED"
+            site, False, f"Built by synapse-builder, commit {commit or 'unknown'}\n{log}\nBUILD FAILED", build
         )
         return {"status": "failed", "log_id": build_log.id}
 
@@ -80,12 +83,11 @@ class ReleaseService:
             self._switch(site, release)
         return {"status": "success", "release": release}
 
-    def _record(self, site: Site, success: bool, log: str) -> BuildLog:
+    def _record(self, site: Site, success: bool, log: str, build: Optional[Build]) -> BuildLog:
         build_log = BuildLog(site_id=site.id, success=success, log_output=log)
         self.db.add(build_log)
-        site.status = "active" if success else "build_failed"
-        if success:
-            site.last_build_at = datetime.utcnow()
+        self.db.flush()
+        BuildQueue(self.db).finish(site, build_log, build)
         self.db.commit()
         return build_log
 

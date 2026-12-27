@@ -2,6 +2,7 @@
 
 Usage: builder.py publish <site> [<site> ...]
        builder.py publish --all
+       builder.py serve          (build what Synapse has queued, until stopped)
 """
 import argparse
 import fcntl
@@ -10,9 +11,13 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
+import threading
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import requests
@@ -21,6 +26,9 @@ WORK_DIR = Path(os.getenv("WORK_DIR", "/work"))
 CONFIG_DIR = Path(os.getenv("CONFIG_DIR", "/config"))
 SOURCES = WORK_DIR / "sites"
 MAX_LOG_CHARS = 200_000
+POLL_SECONDS = 10
+# Must stay below STALE_AFTER in app/services/build_queue.py, which is 30 minutes.
+BUILD_TIMEOUT = 20 * 60
 SITE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 # Build scripts and npm packages are third-party code: do not hand them the Synapse key.
@@ -32,10 +40,11 @@ class BuildError(Exception):
 
 
 class Log:
-    """Prints output and keeps it for the build log in Synapse."""
+    """Prints output and keeps it for the build log in Synapse. Also carries the deadline of the build."""
 
-    def __init__(self):
-        self.text = ""
+    def __init__(self, text: str = ""):
+        self.text = text
+        self.deadline = time.monotonic() + BUILD_TIMEOUT
 
     def write(self, text: str):
         print(text, end="", flush=True)
@@ -49,11 +58,27 @@ def run(log: Log, *command: str, cwd: Path = None, env: dict = None):
     log.write(f"$ {' '.join(command)}\n")
     process = subprocess.Popen(
         command, cwd=cwd, env={**CHILD_ENV, **(env or {})},
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace"
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+        start_new_session=True
     )
-    for line in process.stdout:
-        log.write(line)
-    if process.wait() != 0:
+    timed_out = threading.Event()
+
+    def kill():
+        timed_out.set()
+        # The whole group: npm leaves its children running when it is killed alone.
+        os.killpg(process.pid, signal.SIGKILL)
+
+    timer = threading.Timer(max(0, log.deadline - time.monotonic()), kill)
+    timer.start()
+    try:
+        for line in process.stdout:
+            log.write(line)
+        process.wait()
+    finally:
+        timer.cancel()
+    if timed_out.is_set():
+        raise BuildError(f"the build took longer than {BUILD_TIMEOUT // 60} minutes")
+    if process.returncode != 0:
         raise BuildError(f"{command[0]} exited with code {process.returncode}")
 
 
@@ -139,6 +164,7 @@ def pack(site: str, output: Path) -> Path:
 
 
 def post(path: str, **kwargs) -> dict:
+    """Send a request to the builder API. Returns None for an empty answer."""
     url = f"{os.environ['SYNAPSE_URL'].rstrip('/')}/api/v1/builder/{path}"
     # Unpacking a large site on the server takes time, hence the long read timeout.
     response = requests.post(
@@ -146,12 +172,33 @@ def post(path: str, **kwargs) -> dict:
     )
     if not response.ok:
         raise BuildError(f"Synapse answered {response.status_code}: {response.text[:500]}")
-    return response.json()
+    return response.json() if response.content else None
 
 
-def publish(site: str, commit: str, source_log: str) -> bool:
-    log = Log()
-    log.text = source_log
+def upload(site: str, archive: Path, data: dict) -> dict:
+    """Upload a release. Retries when the connection fails, since the VPN may drop for a moment."""
+    for attempt in range(3):
+        try:
+            with archive.open("rb") as f:
+                return post(f"sites/{site}/releases", data=data, files={"archive": (archive.name, f, "application/gzip")})
+        except requests.RequestException as e:
+            if attempt == 2:
+                raise
+            print(f"Upload failed, retrying in 10 seconds: {e}", flush=True)
+            time.sleep(10)
+
+
+def report_failure(site: str, data: dict):
+    try:
+        post(f"sites/{site}/failures", data=data)
+    except Exception as e:
+        print(f"Could not report the failure to Synapse: {e}", flush=True)
+
+
+def publish(site: str, commit: str, source_log: str, build_id: str = None) -> bool:
+    log = Log(source_log)
+    # requests leaves out fields that are None.
+    result_data = {"commit": commit, "build_id": build_id}
     print(f"\n=== {site} ===", flush=True)
     try:
         if not SITE_NAME.match(site) or not (SOURCES / "projects" / site).is_dir():
@@ -162,22 +209,14 @@ def publish(site: str, commit: str, source_log: str) -> bool:
     except Exception as e:
         log.write(f"ERROR: {e}\n")
         if SITE_NAME.match(site):
-            try:
-                post(f"sites/{site}/failures", data={"commit": commit, "log": log.tail()})
-            except Exception as report_error:
-                print(f"Could not report the failure to Synapse: {report_error}", flush=True)
+            report_failure(site, {**result_data, "log": log.tail()})
         return False
 
     archive = None
     try:
         archive = pack(site, output)
         print(f"Uploading {archive.stat().st_size / 1024 ** 2:.1f} MB", flush=True)
-        with archive.open("rb") as f:
-            result = post(
-                f"sites/{site}/releases",
-                data={"commit": commit, "log": log.tail()},
-                files={"archive": (archive.name, f, "application/gzip")},
-            )
+        result = upload(site, archive, {**result_data, "log": log.tail()})
     except Exception as e:
         print(f"ERROR: {site} was built but not published: {e}", flush=True)
         return False
@@ -189,14 +228,69 @@ def publish(site: str, commit: str, source_log: str) -> bool:
     return True
 
 
+@contextmanager
+def build_lock():
+    """One build at a time: builds share the checkout and node_modules."""
+    with (WORK_DIR / ".lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("Waiting for another build to finish", flush=True)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def build_next() -> bool:
+    """Build the next queued site. Returns False when the queue is empty."""
+    with build_lock():
+        job = post("builds/claim")
+        if not job:
+            return False
+
+        source_log = Log()
+        try:
+            commit = update_sources(source_log)
+        except Exception as e:
+            source_log.write(f"ERROR: could not update the sources: {e}\n")
+            report_failure(job["site"], {"build_id": job["build_id"], "log": source_log.tail()})
+            return True
+        publish(job["site"], commit, source_log.text, job["build_id"])
+        return True
+
+
+def serve() -> int:
+    stop = threading.Event()
+    # A running build is finished first, see stop_grace_period in docker-compose.yml.
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    print("Waiting for builds", flush=True)
+
+    last_error = None
+    while not stop.is_set():
+        try:
+            idle = not build_next()
+            if last_error:
+                print("Connected to Synapse again", flush=True)
+            last_error = None
+        except Exception as e:
+            idle = True
+            # Print an error once, not on every poll while the server is unreachable.
+            if type(e) is not type(last_error):
+                print(f"ERROR: {e}", flush=True)
+            last_error = e
+        if idle:
+            stop.wait(POLL_SECONDS)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="builder")
     commands = parser.add_subparsers(dest="command", required=True)
     publish_parser = commands.add_parser("publish", help="build sites and publish them to Synapse")
     publish_parser.add_argument("sites", nargs="*", metavar="site")
     publish_parser.add_argument("--all", action="store_true", help="publish every site in projects/")
+    commands.add_parser("serve", help="keep running and build what Synapse has queued")
     args = parser.parse_args()
-    if bool(args.sites) == args.all:
+    if args.command == "publish" and bool(args.sites) == args.all:
         parser.error("give either site names or --all")
 
     missing = [name for name in ("SYNAPSE_URL", "BUILDER_API_KEY", "SITES_REPO_URL") if not os.getenv(name)]
@@ -204,13 +298,10 @@ def main() -> int:
         parser.error(f"missing settings in .env: {', '.join(missing)}")
 
     WORK_DIR.mkdir(parents=True, exist_ok=True)
-    with (WORK_DIR / ".lock").open("w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("ERROR: another build is running", flush=True)
-            return 1
+    if args.command == "serve":
+        return serve()
 
+    with build_lock():
         source_log = Log()
         try:
             commit = update_sources(source_log)

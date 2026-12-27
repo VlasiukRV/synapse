@@ -150,11 +150,11 @@ A few releases are kept, so a rollback is a switch to an earlier one.
 
 Delivery is staged:
 
-- **Stage 1 (implemented, not yet used in production):** the owner runs `publish <site>` by hand.
-- **Stage 2:** the builder runs as a service and polls Synapse for queued builds, which are requested from the admin panel, through the API or by a GitHub webhook. A site has at most one queued build, builds run one at a time, and a build abandoned by the builder becomes `failed` after a timeout.
+- **Stage 1 (in use):** the owner runs `publish <site>` by hand.
+- **Stage 2 (implemented for the API):** the builder runs as a service and polls Synapse for queued builds. A site has at most one queued build, builds run one at a time, and a build abandoned by the builder becomes `failed` after a timeout. Requests from the admin panel and a GitHub webhook are still to come.
 - **Stage 3:** server-side builds are removed. Synapse then needs the Docker socket only to reload nginx, which should be replaced so that the socket can be removed as well.
 
-In stage 2, a push determines what is built:
+With the webhook, a push determines what is built:
 
 | Change | Sites to build |
 | --- | --- |

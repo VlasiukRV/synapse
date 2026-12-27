@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -9,6 +11,11 @@ from app.api.v1.sites_api import router as api_v1_sites_router
 from app.api.v1.builder_api import router as api_v1_builder_router
 
 Base.metadata.create_all(bind=engine)
+
+# The builder polls all the time; empty answers would bury everything else in the log.
+logging.getLogger("uvicorn.access").addFilter(
+    lambda record: not ("/builder/builds/claim" in record.getMessage() and record.getMessage().endswith(" 204"))
+)
 
 app = FastAPI()
 

@@ -4,6 +4,10 @@ name: synapse-builder
 services:
   builder:
     build: .
+    command: serve
+    restart: unless-stopped
+    # Lets a running build finish when the service is stopped.
+    stop_grace_period: 5m
     env_file:
       - .env
     volumes:

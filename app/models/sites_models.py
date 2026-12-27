@@ -1,6 +1,8 @@
 import os
 import uuid
-from sqlalchemy import func, Column, String, DateTime, ForeignKey, Boolean, Text, JSON, Integer
+from sqlalchemy import (
+    func, text, CheckConstraint, Column, String, DateTime, ForeignKey, Boolean, Index, Text, JSON, Integer
+)
 from sqlalchemy.dialects.postgresql import UUID
 from datetime import datetime
 
@@ -69,3 +71,24 @@ class BuildLog(Base):
     started_at = Column(DateTime, default=datetime.utcnow)
     success = Column(Boolean, default=False)
     log_output = Column(Text)
+
+class Build(Base):
+    """A build requested from synapse-builder. Its output is stored in BuildLog."""
+    __tablename__ = "builds"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued', 'running', 'success', 'failed')", name="ck_builds_status"),
+        Index(
+            "uq_builds_one_queued_per_site", "site_id", unique=True,
+            sqlite_where=text("status = 'queued'"), postgresql_where=text("status = 'queued'")
+        ),
+    )
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    site_id = Column(String, ForeignKey("sites.id"), nullable=False)
+    status = Column(String, nullable=False, default="queued", server_default="queued")
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow, server_default=func.now())
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+    build_log_id = Column(String, ForeignKey("build_logs.id"), nullable=True)
+
+    site = relationship("Site")
