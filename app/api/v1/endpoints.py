@@ -3,6 +3,8 @@ from fastapi import APIRouter, Request, Depends, HTTPException
 from app.core.dependencies import get_client_config
 from app.core.loader import ConfigLoader
 from app.core.engine import FlowError, SynapseEngine
+from app.database import SessionLocal
+from app.models.sites_models import Site
 from app.schemas.dynamic import SchemaFactory
 
 router = APIRouter()
@@ -20,10 +22,22 @@ async def get_form_schema(
     }
 
 
+def get_site_id(config: dict = Depends(get_client_config)) -> str:
+    """The registered site the form belongs to: X-Client-ID is its slug."""
+    # Not get_db: it would hold a connection for the whole request while the flow opens another one,
+    # and simultaneous submissions would exhaust the pool.
+    with SessionLocal() as db:
+        site = db.query(Site.id).filter(Site.slug == config["client_id"]).first()
+    if not site:
+        raise HTTPException(status_code=404, detail="Site is not registered")
+    return site.id
+
+
 @router.post("/signal")
 async def receive_signal(
         request: Request,
-        config: dict = Depends(get_client_config)
+        config: dict = Depends(get_client_config),
+        site_id: str = Depends(get_site_id)
 ):
 
     raw_data = await request.json()
@@ -41,7 +55,7 @@ async def receive_signal(
         results = await engine.run_flow(
             flow_config=config.get("flow", []),
             data=validated_dict,
-            context={"client_id": config["client_id"], "form_name": config["form_name"]}
+            context={"site_id": site_id, "client_id": config["client_id"], "form_name": config["form_name"]}
         )
 
         return {

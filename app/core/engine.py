@@ -50,7 +50,7 @@ class SynapseEngine:
 
                 if action is None or action.recorded:
                     runs.append(ActionRun(
-                        client_id=context["client_id"], form_name=context["form_name"], action=action_key,
+                        site_id=context["site_id"], form_name=context["form_name"], action=action_key,
                         status="failed" if error else "success", error=error,
                         started_at=started_at, finished_at=datetime.utcnow()
                     ))

@@ -1,13 +1,22 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 
-class ActionRunResponse(BaseModel):
+class SiteOwned(BaseModel):
+    site_id: str
+    site: str
+
+    @field_validator("site", mode="before")
+    @classmethod
+    def slug(cls, site):
+        return getattr(site, "slug", site)
+
+
+class ActionRunResponse(SiteOwned):
     id: str
     submission_id: Optional[str]
-    client_id: str
     form_name: str
     action: str
     status: str
@@ -19,9 +28,8 @@ class ActionRunResponse(BaseModel):
         from_attributes = True
 
 
-class SubmissionResponse(BaseModel):
+class SubmissionResponse(SiteOwned):
     id: str
-    client_id: str
     form_name: Optional[str]
     data: Dict[str, Any]
     created_at: datetime

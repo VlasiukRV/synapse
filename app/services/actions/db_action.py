@@ -8,7 +8,7 @@ class DbSaveAction(BaseAction):
 
     async def execute(self, data: dict, params: dict) -> dict:
         with SessionLocal() as db:
-            submission = Submission(client_id=params["client_id"], form_name=params["form_name"], data=data)
+            submission = Submission(site_id=params["site_id"], form_name=params["form_name"], data=data)
             db.add(submission)
             db.commit()
             return {"submission_id": submission.id}

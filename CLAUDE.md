@@ -64,7 +64,8 @@ Things to know:
 - `action_runs` records the outcome of every step except `auth_check`. A failed step does not stop the flow unless it is `db_save` or has `"critical": true`. The visitor gets an error if the flow stops or if every step failed.
 - Actions report failure by raising. An `HTTPException` is an answer for the visitor (a wrong password in `auth_check`) and always ends the flow.
 - The browser gets only each step's name and status. An action's result is returned only with `public_result = True`, as for the `auth_check` token that sites read.
-- `db_save` stores submissions in the `submissions` table. `GET /api/v1/submissions` (`failed=true` for problems) and `GET /api/v1/action-runs` read them with the admin key. `python -m app.import_submissions` imports the old `data/storage/*.json` files.
+- `submissions` and `action_runs` belong to a site (`site_id`). `/signal` finds the site by slug and answers 404 if it is not registered, so a form needs both a config file and a row in `sites`.
+- `db_save` stores submissions in the `submissions` table. `GET /api/v1/submissions` (`failed=true` for problems) and `GET /api/v1/action-runs` read them with the admin key. `python -m app.import_submissions <old client id>=<site slug>` imports the old `data/storage/*.json` files.
 
 To add an action: subclass `BaseAction` in `app/services/actions/`, register it in `SynapseEngine._actions`, and add its name to the `action` enum in `synapse-form-schema.json`. New field types go in both `TYPE_MAP` and that schema.
 
