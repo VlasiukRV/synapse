@@ -4,8 +4,7 @@ The working list of planned changes. The target design is in `architecture.md`. 
 
 ## Site builds
 
-- [ ] Move the remaining sites to `synapse-builder`. Done so far: `dynamic-ui-bridge`, `tsb-enterprise`.
-- [ ] Configure `rclone` on the build machine for the `uptarget-co` careers content. The site cannot be moved before that.
+- [ ] Move `uptarget-co`, the last site still built on the server, to `synapse-builder`. First configure `rclone` on the build machine for its careers content.
 - [ ] In `product-landing-stub`: remove the unused `@astrojs/node`, then commit `package-lock.json`.
 - [ ] Queue builds automatically on push (GitHub webhook) and choose the affected sites.
 - [ ] When all sites are moved, remove server-side builds and the Docker socket from Synapse. Nginx reload needs another mechanism first.
