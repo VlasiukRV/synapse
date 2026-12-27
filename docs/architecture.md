@@ -162,6 +162,16 @@ With the webhook, a push determines what is built:
 | `package.json`, lock file, `projects/base-astro.config.mjs` | All sites |
 | Careers content on Google Drive | `uptarget-co` |
 
+#### Content outside git
+
+Site content that the owner edits stays on Google Drive. Before each build, the builder copies it into its checkout with `rclone`. Each content folder lives either on Drive or in git, never in both, because the sync deletes files that are not on Drive.
+
+- **Today:** `builder/config/content_sync.json` on the build machine maps a site to one Drive folder and a destination in the project.
+- **Planned:** DynamicUI Bridge returns this mapping through its API, and the builder reads it from there instead of the local file. It covers every site and lists all of its content folders, so a site may have several.
+- **Stays on the build machine:** `rclone.conf`. It grants access to Google Drive and must not be part of the mapping.
+
+To decide: where the mapping is stored.
+
 Prerequisites and limits:
 
 - The sites repository has no lock file, and the current build command deletes any that exists, so dependency versions can change between builds. Remove the unused `@astrojs/node`, which conflicts with Astro 6, then commit `package-lock.json` and install from it.
