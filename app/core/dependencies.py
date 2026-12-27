@@ -37,10 +37,12 @@ class ConfigProvider:
 
                 form_config["client_id"] = x_client_id
                 return form_config
+        except HTTPException:
+            raise
         except json.JSONDecodeError:
             logger.error(f"INVALID JSON: {file_path}")
             raise HTTPException(status_code=500, detail="Config file has invalid JSON format")
-        except Exception:
+        except Exception as e:
             logger.error(f"READ ERROR: {str(e)}")
             raise HTTPException(status_code=500, detail="Error reading configuration")
 

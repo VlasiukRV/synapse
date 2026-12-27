@@ -23,7 +23,7 @@ All clients are currently the owner's own projects. Third-party companies may be
 | Forms | `POST /api/v1/synapse/signal`, validated against a per-client JSON config |
 | Actions | `db_save`, `email_send`, `auth_check` |
 | Flow config | JSON files in `data/`, edited by the owner |
-| Submissions | JSON files in `data/storage/` |
+| Submissions | `submissions` and `action_runs` tables in SQLite |
 | Sites and builds | Sites and the build queue in SQLite; `synapse-builder` builds on a local machine |
 | Email credentials | One SMTP account from `.env`, shared by all clients |
 
@@ -193,7 +193,7 @@ If PostgreSQL runs on AWS 2, port 5432 must be reachable only inside Docker and 
 
 1. Publishing sites from `synapse-builder` (stage 1)
 2. PostgreSQL, Alembic and `clients`
-3. Submissions and `action_runs` in the database
+3. DynamicUI connected to the database (`submissions` and `action_runs` already exist)
 4. Telegram and Slack actions, with integrations and secrets
 5. Forms and flows moved from JSON files to the database
 6. API keys and direct calls for the owner's services

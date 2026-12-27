@@ -9,6 +9,7 @@ from app.database import engine, Base
 from app.api.v1.endpoints import router as api_v1_router
 from app.api.v1.sites_api import router as api_v1_sites_router
 from app.api.v1.builder_api import router as api_v1_builder_router
+from app.api.v1.submissions_api import router as api_v1_submissions_router
 
 Base.metadata.create_all(bind=engine)
 
@@ -41,6 +42,11 @@ app.include_router(api_v1_router, prefix="/api/v1/synapse")
 app.include_router(
     api_v1_sites_router,
     prefix="/api/v1/sites",
+    dependencies=[Depends(require_admin_api_key)],
+)
+app.include_router(
+    api_v1_submissions_router,
+    prefix="/api/v1",
     dependencies=[Depends(require_admin_api_key)],
 )
 app.include_router(

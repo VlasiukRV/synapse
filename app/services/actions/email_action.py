@@ -44,16 +44,9 @@ class EmailAction(BaseAction):
             msg['Reply-To'] = customer_email
         msg.attach(MIMEText(html_content, 'html'))
 
-        try:
-
-            server = smtplib.SMTP(smtp_host, smtp_port, timeout=15)
-            logger.info(f"Connecting to {smtp_host}:{smtp_port}...")
-
-            server.set_debuglevel(1)
-            server.connect(smtp_host, smtp_port)
-
+        logger.info(f"Connecting to {smtp_host}:{smtp_port}...")
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
             server.starttls()
-
             server.login(smtp_user, smtp_pass)
             server.sendmail(
                 from_email,
@@ -61,11 +54,5 @@ class EmailAction(BaseAction):
                 msg.as_string().encode('utf-8')
             )
 
-            server.quit()
-
-            logger.info(f"Email sent successfully to {to_email}")
-            return {"status": "success", "action": "email_send", "recipient": to_email}
-
-        except Exception as e:
-            logger.error(f"Email sending failed: {e}")
-            return {"status": "error", "message": str(e)}
+        logger.info(f"Email sent successfully to {to_email}")
+        return {"recipient": to_email}

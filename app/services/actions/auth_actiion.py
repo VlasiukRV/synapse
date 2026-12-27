@@ -8,6 +8,9 @@ logger = logging.getLogger("uvicorn.error")
 
 
 class AuthCheckAction(BaseAction):
+    recorded = False
+    public_result = True  # the site reads the token from it
+
     async def execute(self, data: dict, params: dict) -> dict:
 
         user_password = data.get("password")
@@ -15,8 +18,7 @@ class AuthCheckAction(BaseAction):
         required_hash = params.get("secret_hash")
 
         if not required_hash:
-            logger.error("AuthCheckAction: secret_hash is missing in config")
-            return {"status": "error", "message": "Server error"}
+            raise RuntimeError("secret_hash is missing in config")
 
         if verify_password(user_password, required_hash):
             token = create_access_token(data={

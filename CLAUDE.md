@@ -61,9 +61,10 @@ Things to know:
 - For built sites, nginx sets `X-Client-ID` to the site slug, so the **config filename must equal the slug**. The `client_id` inside the JSON is overwritten and has no effect.
 - Every form must define a `confirm_email` field: it is the honeypot, and the validator is attached unconditionally. A non-empty value is rejected as spam.
 - Only `type` and `required` are enforced server-side. `min_length`, `max_length` and `pattern` are only passed to the frontend. Unknown types (including `password`) fall back to `str`.
-- A step's exception aborts the flow only when the step has `"critical": true`. **`auth_check` must be critical**, otherwise a wrong password still yields HTTP 200.
-- `email_send` and `db_save` catch their own errors and return `{"status": "error"}`, so the engine reports the step as `success` and `critical` does not apply to those failures.
-- `db_save` appends to `data/storage/storage_<client_id>.json`, not to SQLite.
+- `action_runs` records the outcome of every step except `auth_check`. A failed step does not stop the flow unless it is `db_save` or has `"critical": true`. The visitor gets an error if the flow stops or if every step failed.
+- Actions report failure by raising. An `HTTPException` is an answer for the visitor (a wrong password in `auth_check`) and always ends the flow.
+- The browser gets only each step's name and status. An action's result is returned only with `public_result = True`, as for the `auth_check` token that sites read.
+- `db_save` stores submissions in the `submissions` table. `GET /api/v1/submissions` (`failed=true` for problems) and `GET /api/v1/action-runs` read them with the admin key. `python -m app.import_submissions` imports the old `data/storage/*.json` files.
 
 To add an action: subclass `BaseAction` in `app/services/actions/`, register it in `SynapseEngine._actions`, and add its name to the `action` enum in `synapse-form-schema.json`. New field types go in both `TYPE_MAP` and that schema.
 
@@ -93,11 +94,6 @@ Layers: `app/api/v1/sites_api.py` → `app/services/site_service.py` → `app/se
 - `BuildQueue` (`app/services/build_queue.py`) keeps requested builds in the `builds` table. The builder polls `POST /api/v1/builder/builds/claim` and sends `build_id` back with the result. A database index allows one queued build per site, and a build with no result for 30 minutes becomes `failed`.
 - `GET /api/v1/sites/{site_id}/builds` lists queued and finished builds; their output is in `/logs`.
 
-## Known issues
-
-Current behavior, not intended design:
-
-- In `ConfigProvider`, the broad `except Exception` also catches the "form not found" 404 and then references an undefined `e`, so an unknown `form_name` returns 500.
 
 ## Git workflow
 

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Request, Depends, HTTPException
 
 from app.core.dependencies import get_client_config
 from app.core.loader import ConfigLoader
-from app.core.engine import SynapseEngine
+from app.core.engine import FlowError, SynapseEngine
 from app.schemas.dynamic import SchemaFactory
 
 router = APIRouter()
@@ -41,7 +41,7 @@ async def receive_signal(
         results = await engine.run_flow(
             flow_config=config.get("flow", []),
             data=validated_dict,
-            context={"client_id": config["client_id"]}
+            context={"client_id": config["client_id"], "form_name": config["form_name"]}
         )
 
         return {
@@ -49,11 +49,9 @@ async def receive_signal(
             "actions_executed": results
         }
 
-    except HTTPException as http_exc:
-        raise http_exc
-
-    except Exception as e:
+    except FlowError:
+        # Sites show this text to the visitor. The cause is in the log and in action_runs.
         raise HTTPException(
             status_code=500,
-            detail=f"Internal engine error: {str(e)}"
+            detail="Your message could not be processed. Please try again later."
         )

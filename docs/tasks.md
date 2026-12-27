@@ -12,7 +12,8 @@ The working list of planned changes. The target design is in `architecture.md`. 
 ## Synapse
 
 - [ ] PostgreSQL, Alembic, the `clients` table and off-site backups.
-- [ ] Submissions and `action_runs` in the database; connect DynamicUI.
+- [ ] Connect DynamicUI to the database, including `submissions` and `action_runs`.
+- [ ] Notify the owner when a flow step fails, for example in Telegram. Failures are recorded but nobody is told.
 - [ ] Telegram and Slack actions, with integrations and secrets.
 - [ ] Forms and flows moved from JSON files to the database.
 - [ ] API keys and direct calls for the owner's services.
@@ -20,8 +21,6 @@ The working list of planned changes. The target design is in `architecture.md`. 
 
 ## Fixes
 
-- [ ] An unknown `form_name` returns 500 instead of 404.
-- [ ] `email_send` and `db_save` failures are reported as success.
 - [ ] Replace salted SHA-256 with a password hashing algorithm such as bcrypt.
 - [ ] Check that port 8000 on the server is closed to the internet.
 - [ ] Ports 8091-8101 are all in use: serve sites by domain on one port, or widen the range.
