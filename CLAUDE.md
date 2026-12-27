@@ -11,7 +11,7 @@ Converse with the user in Russian. Write all files (documentation, comments, doc
 Synapse is a FastAPI service that acts as the backend for a set of static Astro sites. It has two largely independent parts:
 
 1. **Form engine** (`/api/v1/synapse`): accepts form submissions and runs a per-client flow of actions defined in JSON.
-2. **Site build engine** (`/api/v1/sites`): registers sites, builds them in throwaway Node containers, generates their nginx configs and reloads nginx.
+2. **Site publishing** (`/api/v1/sites`, `/api/v1/builder`): registers sites, queues their builds for `synapse-builder`, publishes the results, generates nginx configs and reloads nginx.
 
 This describes the current code, which serves the owner's live sites. The intended direction is a shared backend of functions (email, Slack, Telegram, Calendly, site builds) for sites and the owner's other services. Read `docs/architecture.md` before designing new features; its target design is mostly not implemented yet. Planned work is listed in `docs/tasks.md`. Do not break the form endpoints that live sites use.
 
@@ -39,7 +39,7 @@ docker compose exec synapse python -m app.gen_hash   # prompts for a password, p
 
 | Variable | Purpose |
 | --- | --- |
-| `HOST_PROJECT_PATH` | Absolute path **on the Docker host** to the checkout of the Astro sites monorepo (`product-landing-stub`), not to this repository; mounted into build containers, and its `storage/` is the nginx web root |
+| `HOST_PROJECT_PATH` | Absolute path **on the Docker host** to the checkout of the Astro sites monorepo (`product-landing-stub`), not to this repository; its `storage/` holds the published sites and is the nginx web root |
 | `NGINX_CONFIG_PATH` | Directory, as seen inside the `synapse` container, where `<slug>.conf` files are written (`./nginx` is mounted at `/app/nginx`) |
 | `TOKEN_SECRET_KEY` | JWT signing key **and** password hash salt; changing it invalidates every `secret_hash` |
 | `ADMIN_API_KEY` | Key required in the `X-API-Key` header for `/api/v1/sites`; when unset, those endpoints return 503 |
@@ -69,22 +69,22 @@ To add an action: subclass `BaseAction` in `app/services/actions/`, register it 
 
 Email templates are Jinja2 files in `templates/`, selected with the step's `template` param. They receive `data`, `form_name` (the subject) and `year`.
 
-## Site build engine
+## Site publishing
 
-Layers: `app/api/v1/sites_api.py` → `app/services/site_service.py` → `app/core/site_build_manager.py` (builds) and `app/core/ngin.py` (nginx configs). Models are in `app/models/sites_models.py`, stored in SQLite at `data/synapse.db`.
+Layers: `app/api/v1/sites_api.py` → `app/services/site_service.py` → `app/services/build_queue.py` (build requests) and `app/core/ngin.py` (nginx configs). Models are in `app/models/sites_models.py`, stored in SQLite at `data/synapse.db`.
 
 - All `/api/v1/sites` endpoints require the `X-API-Key` header (`require_admin_api_key` in `app/core/auth.py`, attached in `app/main.py`). Site nginx configs proxy only `/api/v1/synapse/` and return 404 for the rest of `/api/`; the admin API is reached directly on port 8000. New public endpoints must be added to `nginx/site_api_template.inc`.
-- `POST /{site_id}/build` depends on the site. If it is already served from a release, the build is queued for `synapse-builder`. Otherwise background tasks build it on the server, then write the nginx config and reload nginx.
-- The build runs `node:22-slim` through the mounted Docker socket, with `HOST_PROJECT_PATH` mounted at `/app`. It runs the `build` script from **that repository's** `package.json`, `astro build --root projects/$SITE_NAME`, where `SITE_NAME` is the slug and must match the folder name in `projects/`. The `package.json` in this repository is an outdated copy that builds do not use.
-- The sources are updated by hand: the owner runs `git pull` in `HOST_PROJECT_PATH` on the server, then triggers a build.
+- `POST /{site_id}/build` only queues a build. Nothing is built on the server.
+- The slug must match the site's folder name in `projects/` of `product-landing-stub`.
+- Synapse uses the mounted Docker socket only to reload nginx, after `POST /nginx` changes a site's config.
+- The `package.json` in this repository is an outdated leftover that nothing uses.
 - `Site.status` is `queued` while a build waits for the builder, `building` during a build, then `active` on success or `build_failed` on failure. The reason is at the end of the build log's `log_output`. `last_build_at` is the last successful build.
-- Volume paths passed to the Docker API are resolved **on the host**, not inside the `synapse` container; hence `HOST_PROJECT_PATH`.
-- nginx serves `${HOST_PROJECT_PATH}/storage/<basename of output_path>`. `output_path` is not passed to the build; each site's Astro config sets `outDir` to `storage/<site>`.
+- nginx serves `${HOST_PROJECT_PATH}/storage/<basename of output_path>`. The last part of `output_path` therefore names the published folder.
 - Each site needs its own port within 8091-8101, the range published by `docker-compose.yml`. The 11 existing sites use all of it.
 - `nginx/*.conf` files are generated and git-ignored. Edit the shared `nginx/*.inc` files or a site's `extra_config` instead.
 - Tables come from `Base.metadata.create_all`, which does not alter existing tables. Changing a model's columns requires updating the existing database manually.
 
-### Publishing from synapse-builder
+### synapse-builder
 
 `builder/` is a separate application that runs on the owner's local machine: it builds sites and uploads them to `/api/v1/builder`. It must not import from `app/`; the two communicate over HTTP only. See `builder/README.md`.
 
@@ -92,14 +92,11 @@ Layers: `app/api/v1/sites_api.py` → `app/services/site_service.py` → `app/co
 - `GET /api/v1/sites/{site_id}/releases` lists releases; `POST /api/v1/sites/{site_id}/releases/{release}/activate` rolls back.
 - `BuildQueue` (`app/services/build_queue.py`) keeps requested builds in the `builds` table. The builder polls `POST /api/v1/builder/builds/claim` and sends `build_id` back with the result. A database index allows one queued build per site, and a build with no result for 30 minutes becomes `failed`.
 - `GET /api/v1/sites/{site_id}/builds` lists queued and finished builds; their output is in `/logs`.
-- Once a site is served from a release, the server-side build refuses to run for it, because Astro would overwrite the live release through the symlink.
-- The server-side build above remains for sites not yet moved to the builder.
 
 ## Known issues
 
 Current behavior, not intended design:
 
-- If the `synapse` process stops during a server-side build, the site stays in `building` until its next build.
 - In `ConfigProvider`, the broad `except Exception` also catches the "form not found" 404 and then references an undefined `e`, so an unknown `form_name` returns 500.
 
 ## Git workflow

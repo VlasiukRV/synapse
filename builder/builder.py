@@ -19,6 +19,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
 
@@ -190,7 +191,7 @@ def upload(site: str, archive: Path, data: dict) -> dict:
 
 def report_failure(site: str, data: dict):
     try:
-        post(f"sites/{site}/failures", data=data)
+        post(f"sites/{quote(site, safe='')}/failures", data=data)
     except Exception as e:
         print(f"Could not report the failure to Synapse: {e}", flush=True)
 
@@ -208,8 +209,7 @@ def publish(site: str, commit: str, source_log: str, build_id: str = None) -> bo
         output = build(site, log)
     except Exception as e:
         log.write(f"ERROR: {e}\n")
-        if SITE_NAME.match(site):
-            report_failure(site, {**result_data, "log": log.tail()})
+        report_failure(site, {**result_data, "log": log.tail()})
         return False
 
     archive = None

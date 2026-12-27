@@ -28,10 +28,9 @@ def get_sites(
 @router.post("/{site_id}/build")
 def trigger_build(
     site_id: str,
-    background_tasks: BackgroundTasks,
     service: SiteService = Depends(get_site_service)
 ):
-    return service.trigger_build(site_id, background_tasks)
+    return service.trigger_build(site_id)
 
 
 @router.get("/{site_id}/builds", response_model=List[BuildResponse])

@@ -7,7 +7,7 @@ The working list of planned changes. The target design is in `architecture.md`. 
 - [ ] Get the content folder mapping of all sites from the DynamicUI Bridge API instead of `builder/config/content_sync.json`. Where it is stored is still to be decided. See "Content outside git" in `architecture.md`.
 - [ ] In `product-landing-stub`: remove the unused `@astrojs/node`, then commit `package-lock.json`.
 - [ ] Queue builds automatically on push (GitHub webhook) and choose the affected sites.
-- [ ] Remove server-side builds, since all sites are now published by `synapse-builder`, and the Docker socket from Synapse. Nginx reload needs another mechanism first.
+- [ ] Remove the Docker socket from Synapse. It is needed only to reload nginx, so that needs another mechanism first.
 
 ## Synapse
 

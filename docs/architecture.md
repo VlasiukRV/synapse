@@ -24,7 +24,7 @@ All clients are currently the owner's own projects. Third-party companies may be
 | Actions | `db_save`, `email_send`, `auth_check` |
 | Flow config | JSON files in `data/`, edited by the owner |
 | Submissions | JSON files in `data/storage/` |
-| Sites and builds | SQLite; builds run in Node containers started by the API process |
+| Sites and builds | Sites and the build queue in SQLite; `synapse-builder` builds on a local machine |
 | Email credentials | One SMTP account from `.env`, shared by all clients |
 
 **Constraint:** live sites depend on this behavior. Migration steps must keep the existing form endpoints, and the responses the sites use, working until those sites are updated.
@@ -128,9 +128,9 @@ All client data must be traceable to a `client_id`.
 
 ### Site builds
 
-Site sources live in a separate monorepo, `product-landing-stub`, checked out on the Docker host at `HOST_PROJECT_PATH`. Each site is a folder in `projects/`; all sites share one `package.json`.
+Site sources live in a separate monorepo, `product-landing-stub`. Each site is a folder in `projects/`; all sites share one `package.json`.
 
-Builds move off the server to `synapse-builder`, which runs in Docker on the owner's local machine. The server has 2 GB of RAM shared with other services, which is too little for Node builds next to PostgreSQL.
+Sites are built by `synapse-builder`, which runs in Docker on the owner's local machine. The server has 2 GB of RAM shared with other services, which is too little for Node builds next to PostgreSQL.
 
 `synapse-builder` lives in `builder/` in this repository, because it shares a protocol with Synapse, but it is a separate application: its own container and settings, and no imports from `app/`.
 
@@ -151,8 +151,8 @@ A few releases are kept, so a rollback is a switch to an earlier one.
 Delivery is staged:
 
 - **Stage 1 (in use):** the owner runs `publish <site>` by hand.
-- **Stage 2 (implemented for the API):** the builder runs as a service and polls Synapse for queued builds. A site has at most one queued build, builds run one at a time, and a build abandoned by the builder becomes `failed` after a timeout. Requests from the admin panel and a GitHub webhook are still to come.
-- **Stage 3:** server-side builds are removed. Synapse then needs the Docker socket only to reload nginx, which should be replaced so that the socket can be removed as well.
+- **Stage 2 (in use, requested through the API):** the builder runs as a service and polls Synapse for queued builds. A site has at most one queued build, builds run one at a time, and a build abandoned by the builder becomes `failed` after a timeout. Requests from the admin panel and a GitHub webhook are still to come.
+- **Stage 3:** server-side builds are removed (done). Synapse needs the Docker socket only to reload nginx; that should be replaced so that the socket can be removed as well.
 
 With the webhook, a push determines what is built:
 
@@ -174,7 +174,7 @@ To decide: where the mapping is stored.
 
 Prerequisites and limits:
 
-- The sites repository has no lock file, and the current build command deletes any that exists, so dependency versions can change between builds. Remove the unused `@astrojs/node`, which conflicts with Astro 6, then commit `package-lock.json` and install from it.
+- The sites repository has no lock file, so dependency versions can change between installs. Remove the unused `@astrojs/node`, which conflicts with Astro 6, then commit `package-lock.json` and install from it.
 - The 11 current sites use every published port (8091-8101). Before adding another, either widen the range or serve sites by domain on one port (preferred).
 
 ## Deployment
@@ -197,7 +197,7 @@ If PostgreSQL runs on AWS 2, port 5432 must be reachable only inside Docker and 
 4. Telegram and Slack actions, with integrations and secrets
 5. Forms and flows moved from JSON files to the database
 6. API keys and direct calls for the owner's services
-7. Build queue and removal of server-side builds (stages 2 and 3)
+7. Building on push, and removal of the Docker socket from Synapse
 8. Incoming webhooks and Calendly
 
 Until step 5, flows are still configured in JSON files.

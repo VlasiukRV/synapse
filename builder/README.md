@@ -15,7 +15,7 @@ Builds the Astro sites from `product-landing-stub` on a local machine and publis
 
 The service builds whatever is queued in Synapse with `POST /api/v1/sites/{site_id}/build`. While this machine is off, builds wait in the queue. Follow it with `docker compose logs -f`.
 
-A site's first publish must be done by hand, because Synapse queues builds only for sites already published by the builder. The same commands work at any time, also while the service is running. Run them from this folder:
+To build without the queue, run these commands from this folder. They also work while the service is running:
 
 ```bash
 docker compose run --rm builder publish quick-test
